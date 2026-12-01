@@ -77,6 +77,7 @@ std::atomic<int> g_dimIndex{kDefaultDimIndex};
 std::wstring g_captureRoot;      // resolved, never empty after Load
 std::wstring g_configuredRoot;   // what the INI holds, empty when default
 bool g_dateFolders = true;
+bool g_showThumbnail = true;
 std::wstring g_iniPath;
 
 bool KeyDown(int vk) {
@@ -205,6 +206,8 @@ void Load() {
 
     g_dateFolders = g_iniPath.empty() ||
                     GetPrivateProfileIntW(L"save", L"datefolders", 1, g_iniPath.c_str()) != 0;
+    g_showThumbnail = g_iniPath.empty() ||
+                      GetPrivateProfileIntW(L"capture", L"thumbnail", 1, g_iniPath.c_str()) != 0;
 
     wchar_t folder[MAX_PATH] = L"";
     if (!g_iniPath.empty()) {
@@ -385,6 +388,19 @@ void SetDateFolders(bool on) {
     g_dateFolders = on;
     WriteInt(L"save", L"datefolders", on ? 1 : 0);
     SC_LOG(L"[settings] date subfolders %s", on ? L"on" : L"off");
+}
+
+bool ShowThumbnail() {
+    return g_showThumbnail;
+}
+
+void SetShowThumbnail(bool on) {
+    if (g_showThumbnail == on) {
+        return;
+    }
+    g_showThumbnail = on;
+    WriteInt(L"capture", L"thumbnail", on ? 1 : 0);
+    SC_LOG(L"[settings] thumbnail %s", on ? L"on" : L"off");
 }
 
 bool RunAtStartup() {

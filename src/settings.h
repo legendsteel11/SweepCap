@@ -127,6 +127,11 @@ void SetCaptureRoot(const wchar_t* path);
 bool DateFolders();
 void SetDateFolders(bool on);
 
+// Whether each capture is followed by a few seconds of preview in the corner
+// next to the tray. Clicking the preview reveals the file in Explorer.
+bool ShowThumbnail();
+void SetShowThumbnail(bool on);
+
 // Backed by the HKCU Run key, so no elevation is involved.
 //
 // Reading it tells you whether the value exists, not whether Windows will act

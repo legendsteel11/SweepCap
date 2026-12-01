@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windowsx.h>
@@ -19,6 +20,7 @@
 #include "log.h"
 #include "session.h"
 #include "settings.h"
+#include "thumbnail.h"
 #include "tray.h"
 #include "winsnap.h"
 
@@ -31,6 +33,7 @@ constexpr UINT kTrayIconId = 1;
 UINT g_taskbarCreated = 0;  // RegisterWindowMessage("TaskbarCreated")
 Tray g_tray;
 CaptureSession g_session;
+Thumbnail g_thumbnail;
 
 // Loads a user-visible string from the string table.
 //
@@ -354,6 +357,10 @@ void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
                   LoadText(IDS_MENU_FOLDER, L"Save folder", text, ARRAYSIZE(text)));
 
     AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu.get(), MF_STRING | (settings::ShowThumbnail() ? MF_CHECKED : MF_UNCHECKED),
+                IDM_THUMBNAIL,
+                LoadText(IDS_MENU_THUMBNAIL, L"Show thumbnail after capture", text,
+                         ARRAYSIZE(text)));
     AppendMenuW(menu.get(), MF_STRING | (settings::RunAtStartup() ? MF_CHECKED : MF_UNCHECKED),
                 IDM_RUN_AT_STARTUP,
                 LoadText(IDS_MENU_STARTUP, L"Run at startup", text, ARRAYSIZE(text)));
@@ -746,15 +753,24 @@ void PollModifiers(HWND hwnd) {
     // each time on a 4K screen, for a frame that will never be used.
     const bool draggingWindow = winsnap::WindowDragActive();
 
+    // The capture preview must never be in a pre-grabbed frame, or it shows up
+    // in the next capture. Pressing the modifier takes it down, and the grab
+    // waits for the next tick, by which time the screen has been composed
+    // without it. While it is up nothing is grabbed at all, which matters when
+    // the modifier stays held from one capture into the next.
     if (held != g_modifiersHeld) {
         g_modifiersHeld = held;
         g_lastPrewarm = now;
-        if (held && !draggingWindow) {
+        if (held && g_thumbnail.Visible()) {
+            g_thumbnail.HideNow();
+            g_lastPrewarm = now - kPrewarmRefreshMs;  // grab on the next tick
+        } else if (held && !draggingWindow) {
             g_session.Prewarm();
         } else if (!held) {
             g_session.DropPrewarm();
         }
-    } else if (held && !draggingWindow && now - g_lastPrewarm >= kPrewarmRefreshMs) {
+    } else if (held && !draggingWindow && !g_thumbnail.Visible() &&
+               now - g_lastPrewarm >= kPrewarmRefreshMs) {
         g_lastPrewarm = now;
         g_session.Prewarm();
     }
@@ -775,6 +791,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         // Capture messages from the hook. The callback only sets state and
         // posts; all the real work happens here.
         case hook::WM_SC_DRAG_BEGIN:
+            // A preview still up when a capture starts would be picked as the
+            // window under the cursor, or land in a frame grabbed right now.
+            // Hidden first, then one composition is waited out so the screen
+            // no longer shows it. Only reached when the modifier watch did
+            // not get to it first.
+            if (g_thumbnail.Visible()) {
+                g_thumbnail.HideNow();
+                DwmFlush();
+                SC_LOG(L"[thumbnail] hidden for a starting capture");
+            }
             g_session.Begin(hwnd);
             return 0;
 
@@ -782,9 +808,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             g_session.Update();
             return 0;
 
-        case hook::WM_SC_DRAG_END:
-            g_session.Finish(hwnd);
+        case hook::WM_SC_DRAG_END: {
+            const CaptureResult result = g_session.Finish(hwnd);
+            if (settings::ShowThumbnail() && !result.path.empty()) {
+                g_thumbnail.Show(result.image, result.path);
+            }
             return 0;
+        }
 
         case hook::WM_SC_DRAG_CANCEL:
             g_session.Cancel(L"right click");
@@ -877,6 +907,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                 case IDM_FOLDER_NO_DATE:
                     settings::SetDateFolders(!settings::DateFolders());
                     return 0;
+                case IDM_THUMBNAIL:
+                    settings::SetShowThumbnail(!settings::ShowThumbnail());
+                    if (!settings::ShowThumbnail()) {
+                        g_thumbnail.HideNow();
+                    }
+                    return 0;
                 case IDM_RUN_AT_STARTUP:
                     ToggleRunAtStartup(hwnd);
                     return 0;
@@ -896,6 +932,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         // configuration changes.
         case WM_DISPLAYCHANGE:
             g_session.Cancel(L"display change");
+            // Placed for a monitor layout that no longer exists.
+            g_thumbnail.HideNow();
             LogDesktopGeometry(L"WM_DISPLAYCHANGE");
             return 0;
 
@@ -906,6 +944,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 
         case WM_DESTROY:
             g_session.Cancel(L"exit");
+            g_thumbnail.HideNow();
             hook::Remove();
             winsnap::Remove();
             g_session.Shutdown();

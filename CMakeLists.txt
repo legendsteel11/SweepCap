@@ -44,6 +44,7 @@ add_executable(sweepcap WIN32
     src/overlay.cpp
     src/session.cpp
     src/settings.cpp
+    src/thumbnail.cpp
     src/tray.cpp
     src/windowpick.cpp
     src/winsnap.cpp

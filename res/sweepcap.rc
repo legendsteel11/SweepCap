@@ -35,6 +35,7 @@ BEGIN
     IDS_MENU_FOLDER_DEFAULT "기본 저장 폴더로 복원"
     IDS_MENU_FOLDER_NO_DATE "날짜 폴더 생성 안 함"
     IDS_MENU_STARTUP        "부팅 시 시작"
+    IDS_MENU_THUMBNAIL      "캡처 후 썸네일 표시"
     IDS_FOLDER_PICK_TITLE   "캡처를 저장할 폴더 선택"
     IDS_ERR_STARTUP         "부팅 시 시작을 변경하지 못했습니다."
 
@@ -91,6 +92,7 @@ BEGIN
     IDS_MENU_FOLDER_DEFAULT "Restore the default folder"
     IDS_MENU_FOLDER_NO_DATE "No date subfolders"
     IDS_MENU_STARTUP        "Run at startup"
+    IDS_MENU_THUMBNAIL      "Show thumbnail after capture"
     IDS_FOLDER_PICK_TITLE   "Choose where captures are saved"
     IDS_ERR_STARTUP         "Could not change the startup entry."
 

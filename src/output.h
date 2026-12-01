@@ -48,4 +48,17 @@ enum class SaveResult {
 SaveResult SavePng(const std::vector<uint8_t>& png, const std::wstring& appName,
                    std::wstring& outPath);
 
+// Opens Explorer on the folder that holds path, with the file selected.
+//
+// Goes through the shell rather than starting explorer.exe /select, which
+// launches a new process and a new window on every call.
+//
+// When the file is gone (moved or deleted since it was saved), the folder is
+// opened instead, which is still where the user expected to land.
+//
+// Returns at once; the shell call runs on a thread of its own. It has been
+// measured at 750 ms, and on the UI thread that is 750 ms in which the mouse
+// hook goes unanswered, which stalls the mouse across the whole system.
+void RevealInExplorer(const std::wstring& path);
+
 }  // namespace sc

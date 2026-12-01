@@ -1,5 +1,6 @@
 #include "output.h"
 
+#include <shellapi.h>
 #include <shlobj.h>
 #include <wincodec.h>
 #include <wil/com.h>
@@ -7,6 +8,7 @@
 
 #include <cstdio>
 #include <cwchar>
+#include <memory>
 
 #include "capture.h"
 #include "log.h"
@@ -322,6 +324,80 @@ SaveResult SavePng(const std::vector<uint8_t>& png, const std::wstring& appName,
     }
     SC_LOG(L"[save] configured folder unusable; diverted to %s", outPath.c_str());
     return SaveResult::kSavedToDefault;
+}
+
+namespace {
+
+bool RevealNow(const std::wstring& path) {
+    PIDLIST_ABSOLUTE raw = nullptr;
+    HRESULT hr = SHParseDisplayName(path.c_str(), nullptr, &raw, 0, nullptr);
+    if (SUCCEEDED(hr)) {
+        // An item list pointer is __unaligned, which the generic CoTaskMem
+        // wrappers do not take; ILFree is its own release function.
+        const auto release = wil::scope_exit([&] { ILFree(raw); });
+        hr = SHOpenFolderAndSelectItems(raw, 0, nullptr, 0);
+        if (SUCCEEDED(hr)) {
+            return true;
+        }
+        SC_LOG(L"[reveal] SHOpenFolderAndSelectItems failed hr=0x%08lX",
+               static_cast<unsigned long>(hr));
+    } else {
+        SC_LOG(L"[reveal] file not found (hr=0x%08lX); opening its folder instead",
+               static_cast<unsigned long>(hr));
+    }
+
+    const size_t slash = path.find_last_of(L'\\');
+    if (slash == std::wstring::npos) {
+        return false;
+    }
+    const std::wstring folder = path.substr(0, slash);
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    // ShellExecute reports success as any value above 32.
+    return result > 32;
+}
+
+DWORD WINAPI RevealThread(void* param) {
+    const std::unique_ptr<std::wstring> path{static_cast<std::wstring*>(param)};
+    // The shell wants a single-threaded apartment, the same as the UI thread.
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const auto uninitialize = wil::scope_exit([&] {
+        if (SUCCEEDED(com)) {
+            CoUninitialize();
+        }
+    });
+
+    const ULONGLONG started = GetTickCount64();
+    const bool ok = RevealNow(*path);
+    SC_LOG(L"[reveal] %s in %llu ms  %s", ok ? L"done" : L"failed", GetTickCount64() - started,
+           path->c_str());
+    return 0;
+}
+
+}  // namespace
+
+void RevealInExplorer(const std::wstring& path) {
+    if (path.empty()) {
+        return;
+    }
+
+    // Explorer brings its window to the front itself, and the foreground lock
+    // lets it only with this process's consent. This process holds that right
+    // because it just received the click that asked for this. Granted here,
+    // on the thread that received the click, before handing off.
+    AllowSetForegroundWindow(ASFW_ANY);
+
+    // Not waited on, not joined at exit: if the application quits in the
+    // middle, the call is abandoned along with the process, and nothing is
+    // left half done on this side.
+    auto copy = std::make_unique<std::wstring>(path);
+    wil::unique_handle thread{CreateThread(nullptr, 0, RevealThread, copy.get(), 0, nullptr)};
+    if (thread) {
+        copy.release();  // the thread owns it now
+        return;
+    }
+    SC_LOG(L"[reveal] CreateThread failed err=%lu; revealing on this thread", GetLastError());
+    RevealNow(path);
 }
 
 }  // namespace sc

@@ -12,6 +12,7 @@
 #define IDM_ABOUT          40007
 #define IDM_FOLDER_NO_DATE 40008
 #define IDM_RESTART        40009
+#define IDM_THUMBNAIL      40010
 
 // Command ranges for the radio submenus. The item id carries the index, so
 // handling a click is one subtraction and no lookup table.
@@ -82,6 +83,8 @@
 // is the only thing that says where the file actually went.
 #define IDS_ERR_FALLBACK_TITLE   1048
 #define IDS_ERR_SAVE_FALLBACK    1049
+
+#define IDS_MENU_THUMBNAIL       1050
 
 // One label per gesture, in the order the menu lists them.
 #define IDS_GESTURE_CTRL_ALT       1030

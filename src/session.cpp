@@ -381,9 +381,9 @@ void CaptureSession::Update() {
     overlay_.SetSelection(CurrentSelection(), windowShownLast_, hook::Current());
 }
 
-void CaptureSession::Finish(HWND owner) {
+CaptureResult CaptureSession::Finish(HWND owner) {
     if (!active_) {
-        return;
+        return {};
     }
 
     UpdatePickRelease();
@@ -418,7 +418,7 @@ void CaptureSession::Finish(HWND owner) {
         SC_LOG(L"[session] drag was only %.0fpx (minimum %d); cancelling.", distance,
                config::kMinDragPixels);
         Teardown();
-        return;
+        return {};
     }
 
     const Stopwatch cropWatch;
@@ -435,7 +435,7 @@ void CaptureSession::Finish(HWND owner) {
             PostMessageW(host_, WM_SC_DELIVERY_FAILED, kDeliveryCaptureFailed, 0);
         }
         Teardown();
-        return;
+        return {};
     }
     const double cropMs = cropWatch.ElapsedMs();
 
@@ -498,6 +498,13 @@ void CaptureSession::Finish(HWND owner) {
         PostMessageW(host_, WM_SC_DELIVERY_FAILED, failures, 0);
     }
 
+    // Delivery is done; the image is not needed here any more.
+    CaptureResult result;
+    if (saveOk) {
+        result.image = std::move(shot);
+        result.path = std::move(path);
+    }
+
     if (flash) {
         // As far as input goes the session is over, so nothing tracks the
         // mouse any more; only the teardown is waiting on the timer.
@@ -505,10 +512,11 @@ void CaptureSession::Finish(HWND owner) {
         KillTimer(owner_, kEscapeTimerId);
         flashing_ = true;
         SetTimer(owner_, kFlashTimerId, kFlashMs, nullptr);
-        return;
+        return result;
     }
 
     Teardown();
+    return result;
 }
 
 void CaptureSession::Cancel(const wchar_t* reason) {

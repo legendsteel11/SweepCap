@@ -11,6 +11,14 @@
 
 namespace sc {
 
+// What a finished capture leaves behind for the application to follow up on.
+// Filled only when the file was saved: everything that follows a capture
+// leads to that file, so without one there is nothing to offer.
+struct CaptureResult {
+    Bitmap32 image;
+    std::wstring path;
+};
+
 // The lifetime of a single capture, driven by the messages the hook posts.
 //
 //   modifier down -> Prewarm : a worker thread grabs the screen in advance
@@ -35,7 +43,7 @@ public:
 
     void Begin(HWND owner);
     void Update();
-    void Finish(HWND owner);
+    CaptureResult Finish(HWND owner);
     void Cancel(const wchar_t* reason);
 
     // Takes the overlay down once the after-the-fact border has been shown
