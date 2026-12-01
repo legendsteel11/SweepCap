@@ -83,6 +83,30 @@ wil::unique_hglobal MakeDibV5(const Bitmap32& bitmap) {
     return block;
 }
 
+// Builds a CF_HDROP block naming one file: a DROPFILES header followed by the
+// wide path, terminated twice (the list itself is terminated by an empty
+// entry).
+wil::unique_hglobal MakeFileDrop(const std::wstring& path) {
+    const size_t pathBytes = (path.size() + 2) * sizeof(wchar_t);
+    const size_t total = sizeof(DROPFILES) + pathBytes;
+
+    wil::unique_hglobal block{GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total)};
+    if (!block) {
+        return {};
+    }
+    auto* base = static_cast<uint8_t*>(GlobalLock(block.get()));
+    if (base == nullptr) {
+        return {};
+    }
+    auto* header = reinterpret_cast<DROPFILES*>(base);
+    header->pFiles = sizeof(DROPFILES);
+    header->fWide = TRUE;
+    // The block was zeroed, so both terminators are already in place.
+    memcpy(base + sizeof(DROPFILES), path.c_str(), path.size() * sizeof(wchar_t));
+    GlobalUnlock(block.get());
+    return block;
+}
+
 // Stands in for the app name when there is no window behind the capture: a
 // whole monitor, or a window whose process could not be read.
 constexpr wchar_t kUnnamedApp[] = L"Screen";
@@ -231,7 +255,8 @@ std::vector<uint8_t> EncodePng(const Bitmap32& bitmap) {
     return out;
 }
 
-bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8_t>& png) {
+bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8_t>& png,
+                     const std::wstring& filePath) {
     if (!bitmap.Valid()) {
         return false;
     }
@@ -245,6 +270,13 @@ bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8
     wil::unique_hglobal pngBlock;
     if (!png.empty()) {
         pngBlock = MakeGlobal(png.data(), png.size());
+    }
+    wil::unique_hglobal dropBlock;
+    wil::unique_hglobal effectBlock;
+    if (!filePath.empty()) {
+        dropBlock = MakeFileDrop(filePath);
+        const DWORD effect = DROPEFFECT_COPY;
+        effectBlock = MakeGlobal(&effect, sizeof(effect));
     }
 
     auto clipboard = wil::open_clipboard(owner);
@@ -272,6 +304,23 @@ bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8
             pngBlock.release();
         } else {
             SC_LOG(L"[clipboard] PNG set failed err=%lu", GetLastError());
+        }
+    }
+
+    // After the image formats, which keeps them ahead in the preference order.
+    if (dropBlock) {
+        if (SetClipboardData(CF_HDROP, dropBlock.get()) != nullptr) {
+            dropBlock.release();
+            // Without this, Explorer decides between copy and move itself.
+            const UINT effectFormat = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+            if (effectBlock && effectFormat != 0 &&
+                SetClipboardData(effectFormat, effectBlock.get()) != nullptr) {
+                effectBlock.release();
+            } else {
+                SC_LOG(L"[clipboard] drop effect set failed err=%lu", GetLastError());
+            }
+        } else {
+            SC_LOG(L"[clipboard] file drop set failed err=%lu", GetLastError());
         }
     }
     return any;

@@ -443,14 +443,9 @@ CaptureResult CaptureSession::Finish(HWND owner) {
     const std::vector<uint8_t> png = EncodePng(shot);
     const double encodeMs = encodeWatch.ElapsedMs();
 
-    double clipboardMs = 0.0;
-    bool clipboardOk = false;
-    if (config::kCopyToClipboard) {
-        const Stopwatch watch;
-        clipboardOk = CopyToClipboard(owner, shot, png);
-        clipboardMs = watch.ElapsedMs();
-    }
-
+    // Saved before the clipboard is filled: the clipboard carries the file as
+    // well as the pixels, and the file has to exist by then. Both take well
+    // under a millisecond, so the order costs the clipboard nothing.
     double saveMs = 0.0;
     SaveResult saveResult = SaveResult::kFailed;
     std::wstring path;
@@ -460,6 +455,14 @@ CaptureResult CaptureSession::Finish(HWND owner) {
         saveMs = watch.ElapsedMs();
     }
     const bool saveOk = saveResult != SaveResult::kFailed;
+
+    double clipboardMs = 0.0;
+    bool clipboardOk = false;
+    if (config::kCopyToClipboard) {
+        const Stopwatch watch;
+        clipboardOk = CopyToClipboard(owner, shot, png, saveOk ? path : std::wstring{});
+        clipboardMs = watch.ElapsedMs();
+    }
 
     // The rectangle is logged, not just its size, because a snapped selection
     // only proves the grid origin through where its edges landed. On a monitor

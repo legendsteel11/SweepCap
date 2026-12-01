@@ -22,7 +22,16 @@ std::vector<uint8_t> EncodePng(const Bitmap32& bitmap);
 // CF_DIB alone loses alpha, and CF_DIBV5 alone gives inconsistent results
 // depending on the receiving application. The shell synthesises CF_DIB and
 // CF_BITMAP from CF_DIBV5.
-bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8_t>& png);
+//
+// When the capture was saved, its file goes on as well (CF_HDROP), so pasting
+// into Explorer, a chat window or a file upload delivers the file itself,
+// name and all, while image editors keep getting the pixels. The image formats
+// are placed first: the order is the stated preference, and an application
+// that reads the list front to back and understands both takes the image,
+// as it did before the file was added. The file is marked as a copy, never a
+// move, so pasting it in Explorer leaves the capture where it was saved.
+bool CopyToClipboard(HWND owner, const Bitmap32& bitmap, const std::vector<uint8_t>& png,
+                     const std::wstring& filePath);
 
 // The diverted case still means the file exists, but it is not where the user
 // believes captures go, so the caller has to report it. A file that quietly
