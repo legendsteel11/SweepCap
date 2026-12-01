@@ -330,7 +330,25 @@ void AttachSubmenu(HMENU parent, wil::unique_hmenu submenu, const wchar_t* label
     }
 }
 
+// Either button on the tray icon opens the menu. Clicking the icon again is
+// the natural way to close it, and that click must not open it straight back
+// up: the press dismisses the menu, and the release that follows can arrive
+// as a fresh click on the icon. A click this soon after the menu closed is
+// taken to be that one.
+constexpr ULONGLONG kMenuReopenGuardMs = 400;
+bool g_menuOpen = false;
+ULONGLONG g_menuClosedAt = 0;
+
 void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
+    // The menu runs its own message loop, which still delivers tray
+    // callbacks; a second menu must not open inside the first.
+    if (g_menuOpen) {
+        return;
+    }
+    if (GetTickCount64() - g_menuClosedAt < kMenuReopenGuardMs) {
+        SC_LOG(L"[tray] click right after the menu closed; not reopening.");
+        return;
+    }
     wil::unique_hmenu menu{CreatePopupMenu()};
     if (!menu) {
         return;
@@ -338,9 +356,10 @@ void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
 
     wchar_t text[256];
 
+    // No default item. A bold default conventionally names what double-
+    // clicking the icon does, and a click opens this menu instead.
     AppendMenuW(menu.get(), MF_STRING, IDM_OPEN_FOLDER,
                 LoadText(IDS_MENU_OPEN_FOLDER, L"Open capture folder", text, ARRAYSIZE(text)));
-    SetMenuDefaultItem(menu.get(), IDM_OPEN_FOLDER, FALSE);
     AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
 
     AttachSubmenu(menu.get(), BuildGestureMenu(),
@@ -404,8 +423,11 @@ void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
     // Taking the foreground first is what lets a click outside the menu dismiss
     // it; posting WM_NULL afterwards is the other half of that same fix.
     SetForegroundWindow(hwnd);
+    g_menuOpen = true;
     TrackPopupMenuEx(menu.get(), TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, screenPoint.x,
                      screenPoint.y, hwnd, nullptr);
+    g_menuOpen = false;
+    g_menuClosedAt = GetTickCount64();
     PostMessageW(hwnd, WM_NULL, 0, 0);
 }
 
@@ -854,15 +876,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         case kTrayCallbackMessage: {
             // NOTIFYICON_VERSION_4: wParam carries screen coordinates and the
             // low word of lParam carries the event.
+            //
+            // A left click opens the same menu as a right click, as most tray
+            // icons do. Double-click has no action of its own: the first click
+            // of it has already opened the menu, and telling the two apart
+            // would mean holding every single click back for the system
+            // double-click time. Opening the folder is the menu's first item.
             const UINT event = LOWORD(lparam);
-            if (event == WM_CONTEXTMENU) {
+            if (event == WM_CONTEXTMENU || event == NIN_SELECT) {
                 const POINT pt{static_cast<LONG>(GET_X_LPARAM(wparam)),
                                static_cast<LONG>(GET_Y_LPARAM(wparam))};
                 ShowTrayMenu(hwnd, pt);
-            } else if (event == WM_LBUTTONDBLCLK) {
-                // Matches the item the menu marks as its default. A single
-                // click does nothing, so brushing the icon has no effect.
-                OpenCaptureFolder();
             }
             return 0;
         }
