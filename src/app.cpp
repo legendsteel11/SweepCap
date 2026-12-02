@@ -1133,6 +1133,17 @@ int Run(HINSTANCE instance) {
         return 1;
     }
 
+    // Rows left in Settings by copies at other paths. On a thread pool thread:
+    // checking a recorded path opens the file, and a network share that has
+    // gone away can take many seconds to fail, which on this thread would
+    // hold up the message loop and, once the hook is in, the mouse. Nothing
+    // waits for it; if the application exits first, the cleanup simply runs
+    // again on the next start.
+    if (!TrySubmitThreadpoolCallback(
+            [](PTP_CALLBACK_INSTANCE, void*) { RemoveStaleTrayEntries(); }, nullptr, nullptr)) {
+        SC_LOG(L"[tray] could not queue the tray row cleanup err=%lu", GetLastError());
+    }
+
     g_session.Init(hwnd);
 
     if (!hook::Install(hwnd)) {
