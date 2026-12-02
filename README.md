@@ -29,16 +29,21 @@ The default modifier is `Ctrl+Win`, changeable from the tray menu.
 | `Shift` during a drag | Snap the selection to a grid |
 | Right click, `ESC` | Cancel |
 | `Ctrl+Win` while resizing a window | Snap the window size to a grid on release |
+| Click the capture thumbnail | Open the folder with the file selected |
 
-Every capture goes to the clipboard and to a PNG file at the same time. Files
-land under `Pictures\SweepCap\<date>\` as `AppName_date_time.png`, and
-double-clicking the tray icon opens that folder. The name of the application
-you captured is in the file name, which is what makes a capture findable
-later.
+Every capture is saved as a PNG file and copied to the clipboard as both the
+image and the file. Paste into an image editor and you get the picture; paste
+into Explorer, a chat app or an upload field and you get the file itself,
+name and all. Files land under `Pictures\SweepCap\<date>\` as
+`AppName_date_time.png`. The name of the application you captured is in the
+file name, which is what makes a capture findable later.
+
+After each capture a thumbnail appears beside the tray for a few seconds.
+Clicking it opens the folder with that file selected.
 
 ## The tray menu
 
-Every setting lives in the tray icon's right-click menu.
+Click the tray icon to open the menu. Every setting lives there.
 
 - **Open capture folder**: opens the folder your captures are saved in.
 - **Change shortcut**: picks the shortcut combination. Over RDP, pick a
@@ -48,6 +53,8 @@ Every setting lives in the tray icon's right-click menu.
 - **Dim outside**: how dark the screen outside the selection gets.
 - **Save folder**: changes where captures are saved. The option to keep
   everything in one folder without date subfolders is here too.
+- **Show thumbnail after capture**: shows the thumbnail beside the tray after
+  each capture.
 - **Run at startup**: starts with Windows.
 - **About**: version and author information.
 - **Restart**: restarts the application.
@@ -71,14 +78,15 @@ selection UI can never appear in the result.
 - Window captures keep the Windows 11 rounded corners, with transparency.
 - Grid snapping for both captures and window resizing, with the pitch chosen
   in pixels or as screen divisions.
-- The clipboard carries both PNG and DIBV5, so alpha survives regardless of
-  which application you paste into.
+- The clipboard carries the image (PNG and DIBV5, so alpha survives) together
+  with the saved file, and each application takes the form it uses.
+- A thumbnail after each capture leads straight to the saved file.
 - Multiple monitors and per-monitor scaling (Per-Monitor V2 DPI) are
   supported.
 - The UI ships in Korean and English and follows the Windows display
   language.
 - Every setting lives in the tray menu: the modifier, the grids, the save
-  folder, date subfolders, and run at startup.
+  folder, date subfolders, the thumbnail, and run at startup.
 
 ## Building
 
