@@ -30,6 +30,7 @@ The default modifier is `Ctrl+Win`, changeable from the tray menu.
 | Right click, `ESC` | Cancel |
 | `Ctrl+Win` while resizing a window | Snap the window size to a grid on release |
 | Click the capture thumbnail | Open the folder with the file selected |
+| **Capture** in the tray menu | Freeze the screen, then drag or click without the shortcut |
 
 Every capture is saved as a PNG file and copied to the clipboard as both the
 image and the file. Paste into an image editor and you get the picture; paste
@@ -41,10 +42,17 @@ file name, which is what makes a capture findable later.
 After each capture a thumbnail appears beside the tray for a few seconds.
 Clicking it opens the folder with that file selected.
 
+**Capture** in the tray menu starts a capture with the mouse alone: the
+screen freezes and dims, and a drag or a click captures as above. This is the
+way to capture inside a remote desktop window, where shortcut keys can stay
+with your own computer. Run SweepCap on the remote computer and capture from
+its tray menu, and the file is saved on the remote computer.
+
 ## The tray menu
 
 Click the tray icon to open the menu. Every setting lives there.
 
+- **Capture**: starts a capture without the shortcut.
 - **Open capture folder**: opens the folder your captures are saved in.
 - **Change shortcut**: picks the shortcut combination. Over RDP, pick a
   combination without the `Win` key.
@@ -55,6 +63,8 @@ Click the tray icon to open the menu. Every setting lives there.
   everything in one folder without date subfolders is here too.
 - **Show thumbnail after capture**: shows the thumbnail beside the tray after
   each capture.
+- **Open folder after capture**: opens the save folder after each capture
+  and brings it to the front, with the new file selected. Off by default.
 - **Run at startup**: starts with Windows.
 - **About**: version and author information.
 - **Restart**: restarts the application.
@@ -81,12 +91,15 @@ selection UI can never appear in the result.
 - The clipboard carries the image (PNG and DIBV5, so alpha survives) together
   with the saved file, and each application takes the form it uses.
 - A thumbnail after each capture leads straight to the saved file.
+- A capture can start from the tray menu as well, which works inside a remote
+  desktop and saves on the remote computer.
 - Multiple monitors and per-monitor scaling (Per-Monitor V2 DPI) are
   supported.
 - The UI ships in Korean and English and follows the Windows display
   language.
 - Every setting lives in the tray menu: the modifier, the grids, the save
-  folder, date subfolders, the thumbnail, and run at startup.
+  folder, date subfolders, the thumbnail, opening the folder after capture,
+  and run at startup.
 
 ## Building
 
