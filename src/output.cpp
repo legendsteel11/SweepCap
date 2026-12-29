@@ -2,6 +2,9 @@
 
 #include <shellapi.h>
 #include <shlobj.h>
+// After shlobj.h: exdisp.h needs the COM declarations it brings in.
+#include <exdisp.h>
+#include <shlguid.h>
 #include <wincodec.h>
 #include <wil/com.h>
 #include <wil/resource.h>
@@ -377,6 +380,107 @@ SaveResult SavePng(const std::vector<uint8_t>& png, const std::wstring& appName,
 
 namespace {
 
+bool SamePathIgnoringCase(const wchar_t* a, const std::wstring& b) {
+    return CompareStringOrdinal(a, -1, b.c_str(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
+// The Explorer window currently showing folder, or null. Each Explorer window,
+// and each tab of one, is listed by the shell; its view says which folder it
+// shows.
+HWND FindExplorerWindow(const std::wstring& folder) {
+    // The list lives in Explorer, out of process; the wrapper's default of
+    // in-process servers only finds nothing.
+    auto windows = wil::CoCreateInstanceNoThrow<IShellWindows>(CLSID_ShellWindows, CLSCTX_ALL);
+    if (!windows) {
+        SC_LOG(L"[reveal] shell window list unavailable");
+        return nullptr;
+    }
+    long count = 0;
+    if (FAILED(windows->get_Count(&count))) {
+        return nullptr;
+    }
+    for (long i = 0; i < count; ++i) {
+        VARIANT index{};
+        index.vt = VT_I4;
+        index.lVal = i;
+        wil::com_ptr_nothrow<IDispatch> dispatch;
+        if (FAILED(windows->Item(index, &dispatch)) || !dispatch) {
+            continue;
+        }
+        auto provider = dispatch.try_query<IServiceProvider>();
+        wil::com_ptr_nothrow<IShellBrowser> browser;
+        if (!provider ||
+            FAILED(provider->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))) {
+            continue;
+        }
+        wil::com_ptr_nothrow<IShellView> view;
+        if (FAILED(browser->QueryActiveShellView(&view)) || !view) {
+            continue;
+        }
+        auto folderView = view.try_query<IFolderView>();
+        wil::com_ptr_nothrow<IPersistFolder2> persist;
+        if (!folderView || FAILED(folderView->GetFolder(IID_PPV_ARGS(&persist)))) {
+            continue;
+        }
+        PIDLIST_ABSOLUTE shown = nullptr;
+        if (FAILED(persist->GetCurFolder(&shown))) {
+            continue;
+        }
+        wchar_t shownPath[MAX_PATH];
+        const bool hasPath = SHGetPathFromIDListW(shown, shownPath) != FALSE;
+        ILFree(shown);
+        if (!hasPath || !SamePathIgnoringCase(shownPath, folder)) {
+            continue;
+        }
+        auto app = dispatch.try_query<IWebBrowserApp>();
+        SHANDLE_PTR handle = 0;
+        if (app && SUCCEEDED(app->get_HWND(&handle)) && handle != 0) {
+            return reinterpret_cast<HWND>(handle);
+        }
+    }
+    return nullptr;
+}
+
+// Puts the folder's Explorer window on top of the others.
+//
+// Explorer tries to take the foreground itself, and Windows refuses it unless
+// the process asking received the last input. After a click on the
+// thumbnail that holds; after a capture it does not, because the click that
+// made the capture was swallowed by the hook and reached no window. The
+// window then opens, or stays, behind whatever was in front.
+//
+// Raising it without activating is allowed in either case. Keyboard focus
+// stays with the application the capture came from, which is the better
+// outcome anyway: a paste straight after the capture goes there, not into
+// Explorer, where the file on the clipboard would be copied a second time.
+void RaiseExplorerWindow(const std::wstring& folder) {
+    // A window just opened may not be listed yet.
+    HWND window = nullptr;
+    int tries = 0;
+    for (; tries < 10 && window == nullptr; ++tries) {
+        if (tries > 0) {
+            Sleep(100);
+        }
+        window = FindExplorerWindow(folder);
+    }
+    if (window == nullptr) {
+        SC_LOG(L"[reveal] Explorer window for the folder not found");
+        return;
+    }
+    if (IsIconic(window)) {
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
+    // HWND_TOP from a process that is not in the foreground reports success
+    // and leaves the window under the foreground one. Passing through the
+    // topmost band and straight back out lands it at the top of the ordinary
+    // windows instead, still without activating it.
+    constexpr UINT kFlags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    const bool raised = SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, kFlags) != FALSE &&
+                        SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, kFlags) != FALSE;
+    SC_LOG(L"[reveal] Explorer window %p %s (found on try %d)", window,
+           raised ? L"raised" : L"could not be raised", tries);
+}
+
 bool RevealNow(const std::wstring& path) {
     PIDLIST_ABSOLUTE raw = nullptr;
     HRESULT hr = SHParseDisplayName(path.c_str(), nullptr, &raw, 0, nullptr);
@@ -386,6 +490,10 @@ bool RevealNow(const std::wstring& path) {
         const auto release = wil::scope_exit([&] { ILFree(raw); });
         hr = SHOpenFolderAndSelectItems(raw, 0, nullptr, 0);
         if (SUCCEEDED(hr)) {
+            const size_t slash = path.find_last_of(L'\\');
+            if (slash != std::wstring::npos) {
+                RaiseExplorerWindow(path.substr(0, slash));
+            }
             return true;
         }
         SC_LOG(L"[reveal] SHOpenFolderAndSelectItems failed hr=0x%08lX",

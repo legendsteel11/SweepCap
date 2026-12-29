@@ -132,6 +132,17 @@ void SetDateFolders(bool on);
 bool ShowThumbnail();
 void SetShowThumbnail(bool on);
 
+// Whether each saved capture is revealed in Explorer straight away: its
+// folder opens, or comes forward if it is open already, with the new file
+// selected.
+//
+// Off by default. It moves the focus to Explorer on every capture, so a paste
+// right after lands there rather than in the application the capture was
+// taken from, and with the file on the clipboard a paste in Explorer makes a
+// copy of it in the same folder.
+bool OpenFolderAfterCapture();
+void SetOpenFolderAfterCapture(bool on);
+
 // Backed by the HKCU Run key, so no elevation is involved.
 //
 // Reading it tells you whether the value exists, not whether Windows will act

@@ -18,6 +18,7 @@
 #include "coords.h"
 #include "hook.h"
 #include "log.h"
+#include "output.h"
 #include "session.h"
 #include "settings.h"
 #include "thumbnail.h"
@@ -384,6 +385,11 @@ void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
     AppendMenuW(menu.get(), MF_STRING | (settings::ShowThumbnail() ? MF_CHECKED : MF_UNCHECKED),
                 IDM_THUMBNAIL,
                 LoadText(IDS_MENU_THUMBNAIL, L"Show thumbnail after capture", text,
+                         ARRAYSIZE(text)));
+    AppendMenuW(menu.get(),
+                MF_STRING | (settings::OpenFolderAfterCapture() ? MF_CHECKED : MF_UNCHECKED),
+                IDM_OPEN_AFTER,
+                LoadText(IDS_MENU_OPEN_AFTER, L"Open folder after capture", text,
                          ARRAYSIZE(text)));
     AppendMenuW(menu.get(), MF_STRING | (settings::RunAtStartup() ? MF_CHECKED : MF_UNCHECKED),
                 IDM_RUN_AT_STARTUP,
@@ -916,6 +922,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             if (settings::ShowThumbnail() && !result.path.empty()) {
                 g_thumbnail.Show(result.image, result.path);
             }
+            // Same as clicking the thumbnail, done at once. A folder already
+            // open in Explorer is reused and brought forward rather than
+            // opened a second time.
+            if (settings::OpenFolderAfterCapture() && !result.path.empty()) {
+                RevealInExplorer(result.path);
+            }
             return 0;
         }
 
@@ -1018,6 +1030,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                     return 0;
                 case IDM_FOLDER_NO_DATE:
                     settings::SetDateFolders(!settings::DateFolders());
+                    return 0;
+                case IDM_OPEN_AFTER:
+                    settings::SetOpenFolderAfterCapture(!settings::OpenFolderAfterCapture());
                     return 0;
                 case IDM_THUMBNAIL:
                     settings::SetShowThumbnail(!settings::ShowThumbnail());

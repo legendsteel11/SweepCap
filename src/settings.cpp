@@ -78,6 +78,7 @@ std::wstring g_captureRoot;      // resolved, never empty after Load
 std::wstring g_configuredRoot;   // what the INI holds, empty when default
 bool g_dateFolders = true;
 bool g_showThumbnail = true;
+bool g_openFolderAfterCapture = false;
 std::wstring g_iniPath;
 
 bool KeyDown(int vk) {
@@ -208,6 +209,9 @@ void Load() {
                     GetPrivateProfileIntW(L"save", L"datefolders", 1, g_iniPath.c_str()) != 0;
     g_showThumbnail = g_iniPath.empty() ||
                       GetPrivateProfileIntW(L"capture", L"thumbnail", 1, g_iniPath.c_str()) != 0;
+    g_openFolderAfterCapture =
+        !g_iniPath.empty() &&
+        GetPrivateProfileIntW(L"capture", L"openfolder", 0, g_iniPath.c_str()) != 0;
 
     wchar_t folder[MAX_PATH] = L"";
     if (!g_iniPath.empty()) {
@@ -401,6 +405,19 @@ void SetShowThumbnail(bool on) {
     g_showThumbnail = on;
     WriteInt(L"capture", L"thumbnail", on ? 1 : 0);
     SC_LOG(L"[settings] thumbnail %s", on ? L"on" : L"off");
+}
+
+bool OpenFolderAfterCapture() {
+    return g_openFolderAfterCapture;
+}
+
+void SetOpenFolderAfterCapture(bool on) {
+    if (g_openFolderAfterCapture == on) {
+        return;
+    }
+    g_openFolderAfterCapture = on;
+    WriteInt(L"capture", L"openfolder", on ? 1 : 0);
+    SC_LOG(L"[settings] open folder after capture %s", on ? L"on" : L"off");
 }
 
 bool RunAtStartup() {

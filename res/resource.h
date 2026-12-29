@@ -14,6 +14,7 @@
 #define IDM_RESTART        40009
 #define IDM_THUMBNAIL      40010
 #define IDM_CAPTURE        40011
+#define IDM_OPEN_AFTER     40012
 
 // Command ranges for the radio submenus. The item id carries the index, so
 // handling a click is one subtraction and no lookup table.
@@ -87,6 +88,7 @@
 
 #define IDS_MENU_THUMBNAIL       1050
 #define IDS_MENU_CAPTURE         1051
+#define IDS_MENU_OPEN_AFTER      1052
 
 // One label per gesture, in the order the menu lists them.
 #define IDS_GESTURE_CTRL_ALT       1030
