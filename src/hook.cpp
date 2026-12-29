@@ -40,6 +40,10 @@ std::atomic<bool> g_updatePosted{false};
 // opens a context menu.
 std::atomic<bool> g_swallowRightUp{false};
 
+// Set by a capture started from the tray menu: the next left button starts the
+// drag without the modifiers, and a right button cancels it.
+std::atomic<bool> g_armed{false};
+
 // Movement notification throttle. An 8000 Hz mouse would otherwise flood the
 // message queue. GetTickCount64 reads a shared page, so it is effectively free.
 constexpr ULONGLONG kActivityNotifyMs = 100;
@@ -94,7 +98,8 @@ LRESULT CALLBACK MouseProc(int code, WPARAM wparam, LPARAM lparam) {
             if (dragging) {
                 return 1;
             }
-            if (!settings::ModifiersHeld()) {
+            if (!g_armed.exchange(false, std::memory_order_acq_rel) &&
+                !settings::ModifiersHeld()) {
                 break;
             }
             g_anchor.store(Pack(info->pt.x, info->pt.y), std::memory_order_release);
@@ -116,7 +121,12 @@ LRESULT CALLBACK MouseProc(int code, WPARAM wparam, LPARAM lparam) {
 
         case WM_RBUTTONDOWN:
             if (!dragging) {
-                break;
+                if (!g_armed.exchange(false, std::memory_order_acq_rel)) {
+                    break;
+                }
+                g_swallowRightUp.store(true, std::memory_order_release);
+                PostMessageW(g_target, WM_SC_DRAG_CANCEL, 0, 0);
+                return 1;
             }
             g_swallowRightUp.store(true, std::memory_order_release);
             EndDrag(WM_SC_DRAG_CANCEL);
@@ -157,8 +167,13 @@ void Remove() {
     }
     g_hook.reset();
     g_dragging.store(false, std::memory_order_release);
+    g_armed.store(false, std::memory_order_release);
     SC_LOG(L"[hook] removed");
 }
+
+void Arm() { g_armed.store(true, std::memory_order_release); }
+
+void Disarm() { g_armed.store(false, std::memory_order_release); }
 
 bool Installed() { return static_cast<bool>(g_hook); }
 

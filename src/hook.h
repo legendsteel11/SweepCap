@@ -47,4 +47,16 @@ bool Dragging();
 // Only resets hook state.
 void CancelDrag();
 
+// For a capture started from the tray menu, where no modifier is held: the
+// next left button down starts the drag as if the modifiers were, and a right
+// button down posts WM_SC_DRAG_CANCEL instead. Either one ends the armed
+// state, and so does Disarm.
+//
+// This is what makes capture reachable when the modifiers are not: in a
+// remote desktop window the Win key stays with the local machine, and a
+// local copy of the application would take the gesture first and capture
+// the remote screen on the wrong computer.
+void Arm();
+void Disarm();
+
 }  // namespace sc::hook

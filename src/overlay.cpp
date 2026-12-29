@@ -265,6 +265,19 @@ void Overlay::Hide() {
     ShowWindow(hwnd_, SW_HIDE);
 }
 
+void Overlay::SetHitTestTransparent(bool on) {
+    if (!hwnd_) {
+        return;
+    }
+    // A layered window with WS_EX_TRANSPARENT is skipped by hit testing, which
+    // is what WindowFromPoint goes by. The style changes nothing that is drawn.
+    const LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    const LONG_PTR next = on ? (style | WS_EX_TRANSPARENT) : (style & ~WS_EX_TRANSPARENT);
+    if (next != style) {
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, next);
+    }
+}
+
 POINT Overlay::ToClientPoint(POINT virtualPoint) const {
     if (!frame_) {
         return POINT{};

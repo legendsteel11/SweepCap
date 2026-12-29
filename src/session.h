@@ -41,6 +41,19 @@ public:
     void Prewarm();
     void DropPrewarm();
 
+    // Capture started from the tray menu rather than the gesture: freezes the
+    // screen now, puts the overlay up, and waits for the click or drag that
+    // says what to capture. From there on it is the same session as the
+    // gesture's, so window picking, the grid and delivery all behave alike.
+    //
+    // Unlike the gesture, this shows something before the click. With no
+    // modifier held there is nothing else to say that a capture is waiting.
+    //
+    // The caller makes sure the menu is gone from the screen first, or it
+    // ends up in the frozen frame.
+    bool Arm(HWND owner);
+    bool Armed() const { return armed_; }
+
     void Begin(HWND owner);
     void Update();
     CaptureResult Finish(HWND owner);
@@ -71,6 +84,7 @@ private:
     HWND host_ = nullptr;
     HWND owner_ = nullptr;
     bool active_ = false;
+    bool armed_ = false;  // frozen and waiting for the click; see Arm
 
     // Snapping. The grid is anchored to the monitor the drag
     // started on, so a selection is always a whole number of cells even when

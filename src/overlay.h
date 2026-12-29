@@ -46,6 +46,14 @@ public:
     void Hide();
     bool Visible() const { return visible_; }
 
+    // Lets hit testing pass through the overlay while on.
+    //
+    // A capture started from the tray menu shows the overlay before the
+    // click, so finding the window under the cursor would otherwise find the
+    // overlay. Kept on only for the moment of the lookup: while it is on the
+    // overlay gets no WM_SETCURSOR, and the crosshair comes from there.
+    void SetHitTestTransparent(bool on);
+
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
     bool EnsureWindow();

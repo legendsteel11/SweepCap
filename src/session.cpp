@@ -150,7 +150,7 @@ void CaptureSession::Shutdown() {
 }
 
 void CaptureSession::Prewarm() {
-    if (active_ || g_prewarmWork == nullptr) {
+    if (active_ || armed_ || g_prewarmWork == nullptr) {
         return;
     }
     // Create the overlay window ahead of the click as well.
@@ -276,7 +276,52 @@ void CaptureSession::EndFlash() {
     Teardown();
 }
 
+bool CaptureSession::Arm(HWND owner) {
+    if (active_ || armed_) {
+        return false;
+    }
+    EndFlash();
+    owner_ = owner;
+
+    // Grabbed here on the UI thread, which holds up the mouse for the length
+    // of the read. There is no gesture in flight to stall, only a menu click
+    // that has just finished, and the pre-grab worker has no way to hand a
+    // frame back at a given moment.
+    const Stopwatch watch;
+    frame_ = std::make_unique<FrozenFrame>();
+    if (!frame_->Grab()) {
+        SC_LOG(L"[session] menu capture: freeze frame failed");
+        frame_.reset();
+        return false;
+    }
+    const double grabMs = watch.ElapsedMs();
+
+    // An empty selection paints the whole screen as outside it, dimmed, which
+    // is the sign that a capture is waiting.
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const RECT empty{cursor.x, cursor.y, cursor.x, cursor.y};
+    if (!overlay_.Show(*frame_, cursor, empty, false, cursor)) {
+        SC_LOG(L"[session] menu capture: overlay failed to show");
+        frame_.reset();
+        return false;
+    }
+    overlayShown_ = true;
+    armed_ = true;
+    hook::Arm();
+    // Escape is polled on this timer, and it has to work before the click too.
+    SetTimer(owner_, kEscapeTimerId, kEscapeTimerMs, nullptr);
+    SC_LOG(L"[session] menu capture armed: grab %.2f ms, overlay up %.2f ms", grabMs,
+           watch.ElapsedMs());
+    return true;
+}
+
 void CaptureSession::Begin(HWND owner) {
+    // Armed from the tray menu: the frame is grabbed and the overlay is up
+    // already, and both carry into the session.
+    const bool fromMenu = armed_;
+    armed_ = false;
+
     // A border still showing from the previous capture goes now rather than
     // outliving the drag that is starting.
     EndFlash();
@@ -290,8 +335,12 @@ void CaptureSession::Begin(HWND owner) {
     const Stopwatch watch;
 
     ULONGLONG age = 0;
-    frame_ = TakeFreshPrewarm(&age);
-    if (frame_) {
+    if (!fromMenu) {
+        frame_ = TakeFreshPrewarm(&age);
+    }
+    if (fromMenu && frame_) {
+        SC_LOG(L"[session] start anchor=(%ld,%ld) from the menu capture", anchor.x, anchor.y);
+    } else if (frame_) {
         SC_LOG(L"[session] start anchor=(%ld,%ld) using prewarmed frame (%llu ms old)",
                anchor.x, anchor.y, age);
     } else {
@@ -318,10 +367,15 @@ void CaptureSession::Begin(HWND owner) {
     //
     // All of this has to run before the overlay goes up. The exposure test asks
     // WindowFromPoint what owns a pixel, and once the overlay covers the screen
-    // the answer is always the overlay.
+    // the answer is always the overlay. A capture started from the menu has the
+    // overlay up already, so it is made transparent to hit testing for the
+    // length of the lookup.
     hasPick_ = false;
     pickReleased_ = false;
     pick_ = WindowPick{};
+    if (fromMenu) {
+        overlay_.SetHitTestTransparent(true);
+    }
     {
         const Stopwatch pickWatch;
         const wchar_t* rule = L"window under cursor";
@@ -346,6 +400,9 @@ void CaptureSession::Begin(HWND owner) {
                    pick_.frame.bottom - pick_.frame.top, pick_.cornerRadius);
         }
     }
+    if (fromMenu) {
+        overlay_.SetHitTestTransparent(false);
+    }
 
     // The DC is attached now rather than with the overlay: it is cheap, it is
     // the last thing that can fail, and failing here still leaves the press
@@ -359,7 +416,9 @@ void CaptureSession::Begin(HWND owner) {
 
     dragStartedAt_ = GetTickCount64();
     windowShownLast_ = false;
-    overlayShown_ = false;
+    // From the menu the overlay is up already, dimming the whole screen, and
+    // stays that way until the selection is decided.
+    overlayShown_ = fromMenu;
 
     active_ = true;
     SetTimer(owner_, kEscapeTimerId, kEscapeTimerMs, nullptr);
@@ -529,10 +588,10 @@ void CaptureSession::Cancel(const wchar_t* reason) {
         EndFlash();
         return;
     }
-    if (!active_) {
+    if (!active_ && !armed_) {
         return;
     }
-    SC_LOG(L"[session] cancelled (%s)", reason);
+    SC_LOG(L"[session] cancelled (%s)%s", reason, armed_ ? L" before the click" : L"");
     Teardown();
 }
 
@@ -552,6 +611,10 @@ void CaptureSession::Teardown() {
     pick_ = WindowPick{};
     appName_.clear();
     active_ = false;
+    if (armed_) {
+        armed_ = false;
+        hook::Disarm();
+    }
 }
 
 }  // namespace sc

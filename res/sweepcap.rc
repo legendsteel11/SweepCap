@@ -27,6 +27,7 @@ BEGIN
     IDS_ERR_TRAY   "트레이 아이콘을 등록하지 못했습니다."
     IDS_ERR_HOOK   "마우스 훅을 설치하지 못했습니다.\n영역 캡처가 동작하지 않습니다."
 
+    IDS_MENU_CAPTURE        "캡처"
     IDS_MENU_OPEN_FOLDER    "캡처 폴더 열기"
     IDS_MENU_GESTURE        "단축키 변경"
     IDS_MENU_GRID           "캡처 격자"
@@ -84,6 +85,7 @@ BEGIN
     IDS_ERR_TRAY   "Could not register the tray icon."
     IDS_ERR_HOOK   "Could not install the mouse hook.\nRegion capture is disabled."
 
+    IDS_MENU_CAPTURE        "Capture"
     IDS_MENU_OPEN_FOLDER    "Open capture folder"
     IDS_MENU_GESTURE        "Change shortcut"
     IDS_MENU_GRID           "Capture grid"

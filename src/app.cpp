@@ -358,6 +358,11 @@ void ShowTrayMenu(HWND hwnd, POINT screenPoint) {
 
     // No default item. A bold default conventionally names what double-
     // clicking the icon does, and a click opens this menu instead.
+    //
+    // Capture from the menu needs the hook for the click that follows, so
+    // without it the item would freeze the screen with no way to finish.
+    AppendMenuW(menu.get(), MF_STRING | (hook::Installed() ? 0 : MF_GRAYED), IDM_CAPTURE,
+                LoadText(IDS_MENU_CAPTURE, L"Capture", text, ARRAYSIZE(text)));
     AppendMenuW(menu.get(), MF_STRING, IDM_OPEN_FOLDER,
                 LoadText(IDS_MENU_OPEN_FOLDER, L"Open capture folder", text, ARRAYSIZE(text)));
     AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
@@ -803,6 +808,82 @@ void PollModifiers(HWND hwnd) {
     }
 }
 
+// Capture started from the tray menu.
+//
+// The menu is still on screen for a moment after the click, and a screen
+// grabbed then has the menu in the capture. With "fade out menu items after
+// clicking" on, which is the Windows default, the chosen item lingers for
+// about 300 ms after the button comes up. The fade has no window of its own
+// that could be watched for; the menu window reports itself hidden within
+// 50 ms while the item is still being drawn. So the wait is a time, taken
+// from the system's own effect settings, with a margin over the measured
+// fade.
+//
+// The timer keeps the message loop, and with it the mouse hook, running
+// meanwhile.
+constexpr UINT_PTR kMenuCaptureTimerId = 5;
+constexpr UINT kMenuCapturePollMs = 25;
+constexpr ULONGLONG kMenuCaptureFadeWaitMs = 400;
+// With no fade, enough for the menu window to be gone and composed away.
+constexpr ULONGLONG kMenuCaptureQuickWaitMs = 60;
+// A menu still showing past the wait holds it up, but not beyond this.
+constexpr ULONGLONG kMenuCaptureMaxWaitMs = 1000;
+ULONGLONG g_menuCaptureAt = 0;
+ULONGLONG g_menuCaptureWaitMs = 0;
+
+bool SystemFlag(UINT action) {
+    BOOL on = FALSE;
+    return SystemParametersInfoW(action, 0, &on, 0) && on;
+}
+
+bool MenusFadeOut() {
+    return SystemFlag(SPI_GETSELECTIONFADE) ||
+           (SystemFlag(SPI_GETMENUANIMATION) && SystemFlag(SPI_GETMENUFADE));
+}
+
+// #32768 is the window class of a popup menu.
+bool PopupMenuShowing() {
+    for (HWND menu = FindWindowExW(nullptr, nullptr, L"#32768", nullptr); menu != nullptr;
+         menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) {
+        if (IsWindowVisible(menu)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void StartMenuCapture(HWND hwnd) {
+    if (g_session.Active() || g_session.Armed()) {
+        return;
+    }
+    // A preview from the last capture would be frozen into this one.
+    g_thumbnail.HideNow();
+    g_menuCaptureAt = GetTickCount64();
+    g_menuCaptureWaitMs = MenusFadeOut() ? kMenuCaptureFadeWaitMs : kMenuCaptureQuickWaitMs;
+    SetTimer(hwnd, kMenuCaptureTimerId, kMenuCapturePollMs, nullptr);
+}
+
+void PollMenuCapture(HWND hwnd) {
+    const ULONGLONG waited = GetTickCount64() - g_menuCaptureAt;
+    const bool menuShowing = PopupMenuShowing();
+    if (waited < g_menuCaptureWaitMs || (menuShowing && waited < kMenuCaptureMaxWaitMs)) {
+        return;
+    }
+    KillTimer(hwnd, kMenuCaptureTimerId);
+
+    // A gesture capture may have started during the wait; it wins.
+    if (g_session.Active() || g_session.Armed()) {
+        return;
+    }
+    // The desktop as it is now may not have been composed yet.
+    DwmFlush();
+    SC_LOG(L"[menu capture] waited %llu ms for the menu to clear (target %llu)%s", waited,
+           g_menuCaptureWaitMs, menuShowing ? L", a menu is still showing" : L"");
+    if (!g_session.Arm(hwnd)) {
+        ReportDeliveryFailure(kDeliveryCaptureFailed);
+    }
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == g_taskbarCreated && g_taskbarCreated != 0) {
         g_tray.Restore();
@@ -871,6 +952,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                 g_session.EndFlash();
                 return 0;
             }
+            if (wparam == kMenuCaptureTimerId) {
+                PollMenuCapture(hwnd);
+                return 0;
+            }
             break;
 
         case kTrayCallbackMessage: {
@@ -918,6 +1003,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             switch (id) {
                 case IDM_EXIT:
                     DestroyWindow(hwnd);
+                    return 0;
+                case IDM_CAPTURE:
+                    StartMenuCapture(hwnd);
                     return 0;
                 case IDM_OPEN_FOLDER:
                     OpenCaptureFolder();
